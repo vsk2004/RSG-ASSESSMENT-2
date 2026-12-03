@@ -1,0 +1,125 @@
+"""Rule-based recommendation templates.
+
+Used (a) when the LLM is unavailable/fails and (b) for issues beyond LLM_MAX_ISSUES.
+They are written by hand, so they are always correct but not page-specific.
+Each entry: solution, why, steps, SEO benefit, UX benefit.
+"""
+from __future__ import annotations
+
+from ..models import AIRecommendation, Issue
+
+T = {
+    "title_missing": ("Add a unique, descriptive <title> tag.",
+                      "Every page needs a title; it is the clickable headline in search results.",
+                      ["Open the page template or CMS SEO settings for this page.",
+                       "Write a 30-60 character title: main topic first, brand last (e.g. 'Topic | Brand').",
+                       "Publish and re-run the audit to confirm."],
+                      "Search engines show your chosen headline instead of guessing one.",
+                      "Browser tabs and bookmarks show a meaningful name."),
+    "title_too_short": ("Expand the title to 30-60 characters.",
+                        "A very short title wastes space that could describe the page and its value.",
+                        ["Add the page's main topic or benefit to the existing title.",
+                         "Keep the brand name at the end.", "Check the length is 30-60 characters."],
+                        "More descriptive search headline; better match for relevant searches.",
+                        "Users understand the page before clicking."),
+    "title_too_long": ("Shorten the title to at most 60 characters.",
+                       "Long titles are truncated in search results, hiding part of the message.",
+                       ["Remove filler words and repeated brand mentions.",
+                        "Put the most important words first.", "Check the length is 30-60 characters."],
+                       "Full title visible in search results.", "Clear, scannable headline."),
+    "title_duplicate": ("Give each page its own title.",
+                        "Identical titles make pages compete with each other and confuse searchers.",
+                        ["List the affected pages.", "Write a title describing each page's specific content.",
+                         "If the pages are true duplicates, consider a canonical tag instead."],
+                        "Each page can rank for its own topic.", "Users can tell results apart."),
+    "title_multiple": ("Keep only one <title> tag per page.",
+                       "Multiple title tags are invalid; search engines will pick one unpredictably.",
+                       ["Find which template/plugin outputs the extra <title>.", "Remove the duplicate output."],
+                       "Predictable title in search results.", "None directly."),
+    "meta_missing": ("Add a meta description of 70-160 characters.",
+                     "Without it, search engines pick a random text snippet for your result.",
+                     ["Open the page's SEO settings or <head> template.",
+                      "Summarise what the page offers and why to click, in 70-160 characters.",
+                      "Add <meta name=\"description\" content=\"...\"> and publish."],
+                     "Control over the search snippet; can improve click-through (not guaranteed).",
+                     "Searchers know what to expect before clicking."),
+    "meta_too_short": ("Expand the meta description to 70-160 characters.",
+                       "A very short description under-uses the snippet space.",
+                       ["Add the main benefit and a call to action.", "Check the length is 70-160 characters."],
+                       "Richer search snippet.", "Clearer expectations for visitors."),
+    "meta_too_long": ("Shorten the meta description to at most 160 characters.",
+                      "Long descriptions are cut off with '...' in search results.",
+                      ["Keep the key message in the first 120 characters.", "Remove secondary details."],
+                      "Complete snippet shown in results.", "Message is readable at a glance."),
+    "meta_duplicate": ("Write a unique meta description for each page.",
+                       "Duplicated descriptions do not explain how pages differ.",
+                       ["Identify the template default value.", "Write page-specific descriptions."],
+                       "Each search result describes its own page.", "Users pick the right page."),
+    "broken_link": ("Fix or remove the broken link.",
+                    "A link to an error page is a dead end for both visitors and crawlers.",
+                    ["Decide whether the destination should exist.",
+                     "If it moved, update the link (or add a 301 redirect from the old URL).",
+                     "If it was removed, delete or replace the link on every page listed in the evidence.",
+                     "Re-run the audit to confirm zero broken links."],
+                    "Crawlers reach your content; link value is not lost.",
+                    "Visitors no longer hit error pages."),
+    "redirect_links": ("Point internal links directly at their final URLs.",
+                       "Each redirect is an extra round-trip; direct links are faster and cleaner.",
+                       ["Export the list of redirecting links.", "Update each href to the final URL shown in the evidence."],
+                       "Slightly more efficient crawling.", "Slightly faster navigation."),
+    "ttfb_poor": ("Investigate and reduce server response time.",
+                  "A slow first byte delays every other part of the page load.",
+                  ["Check if the HTML is cached at a CDN/edge; enable caching for public pages.",
+                   "Profile server-side rendering and database queries for this page.",
+                   "Remove unnecessary redirects before the final URL.",
+                   "Validate with PageSpeed Insights / Lighthouse for real Core Web Vitals."],
+                  "Faster pages are part of Google's page experience signals.",
+                  "Pages start appearing sooner, especially on mobile."),
+    "ttfb_moderate": ("Improve server response time towards 800 ms or less.",
+                      "Moderate response times leave room for improvement.",
+                      ["Enable HTML caching where content is not personalised.",
+                       "Check hosting region relative to your main audience."],
+                      "Contributes to better page experience.", "Snappier navigation."),
+    "img_alt_missing": ("Add alt text to every meaningful image (alt=\"\" for decorative ones).",
+                        "Alt text describes images to screen readers, search engines and AI assistants.",
+                        ["For each image in the evidence, decide: informative or decorative?",
+                         "Informative: write a short, specific description (what it shows, not 'image of').",
+                         "Decorative: add alt=\"\" so assistive tech skips it.",
+                         "Update the CMS/component so alt text is required for new images."],
+                        "Images become understandable to search and AI engines.",
+                        "Accessible to blind and low-vision users."),
+    "h1_missing": ("Add one H1 heading that states the page's main topic.",
+                   "The H1 is the strongest on-page signal of what the page is about.",
+                   ["Identify the visual main title of the page.",
+                    "Make it an <h1> element (keep the same styling via CSS).", "Ensure there is only one."],
+                   "Clearer topic signal for search and AI engines.",
+                   "Screen-reader users can jump straight to the main content."),
+    "h1_multiple": ("Keep one H1 and change the others to H2.",
+                    "One H1 = one clear main topic per page.",
+                    ["Keep the H1 that best describes the whole page.",
+                     "Change the other <h1> elements to <h2> (styling can stay the same)."],
+                    "Unambiguous main-topic signal.", "Cleaner navigation for assistive technology."),
+    "heading_skip": ("Make heading levels follow each other without gaps.",
+                     "Skipping levels breaks the logical outline of the page.",
+                     ["Walk through the outline shown in the evidence.",
+                      "Change headings so each level is at most one deeper than the previous one.",
+                      "Use CSS for size, not the heading level."],
+                     "Easier for engines to understand section structure.", "Logical outline for screen readers."),
+    "heading_empty": ("Remove empty headings or give them text.",
+                      "Empty headings add noise to the page outline.",
+                      ["Find the empty heading tags.", "Add text or change the element to a <div>."],
+                      "Cleaner outline.", "No confusing empty announcements for screen readers."),
+}
+
+PRIORITY = {"critical": "P1", "high": "P1", "medium": "P2", "low": "P3"}
+
+
+def rule_based_recommendation(issue: Issue) -> AIRecommendation:
+    solution, why, steps, seo, _ux = T.get(issue.type, ("Review this issue.", "", [], "", ""))
+    return AIRecommendation(source="rule_based", solution=solution, why=why, steps=steps,
+                            expected_benefit=seo, priority=PRIORITY[issue.severity])
+
+
+def benefits(issue_type: str) -> tuple[str, str]:
+    t = T.get(issue_type)
+    return (t[3], t[4]) if t else ("", "")
